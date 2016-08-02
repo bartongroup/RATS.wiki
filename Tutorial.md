@@ -1,1 +1,655 @@
-ff
+**NOTE**: This page is a static reproduction of the tutorial vignette bundled with the package, as a backup way to access the documentation when the normal means fail. We recommended you view the vignette instead of this wiki. Be advised that, unlike the actual vignette, the wiki cannot display the output of the commands, so you will have to run the examples yourself in order for the tutorial to fully make sense. 
+
+
+# Quick start.
+
+
+```{r eval=FALSE}
+# 1. Build from Github:
+install_github("bartongroup/rats")
+
+# 2. Load into R session.
+library{rats}
+
+# 3. Call DTU on a sleuth object, using default thresholds.
+mydtu <- call_DTU(my_sleuth_object, my_identifiers_table, "My_condition", "My_other_condition")
+
+# 4. Tally of results.
+dtu_summary(mydtu)
+
+# 5. Get all gene and transcript identifiers that correspond to the above tally.
+myids <- get_dtu_ids(mydtu)
+# A list of vectors, one for each category of the tally.
+
+# 6. Plot significance VS effect size.
+plot_overview(mydtu)
+```
+
+`my_identifiers_table`: An annotation `data.frame` with two columns, matching the transcript identifiers to 
+the respective gene identifiers.
+
+Tally categories:
+
+* DTU - significant change in proportions.
+* non-DTU - no significant changes.
+* NA - The tests were not applicable (due to low/no fragment counts or lack of alternative transcripts).
+
+The input and output structures and the command options are discussed in more detail in the rest of this tutorial.
+
+
+
+# Installation and loading
+
+### Build latest (developmental) version from Github
+
+`rats` is hosted on GitHub [here](https://github.com/bartongroup/Rats) and can be
+installed directly, using the [devtools](https://www.rstudio.com/products/rpackages/devtools/) package:
+
+`devtools::install_github("bartongroup/rats")`
+
+### Install latest release from binaries on Github.
+
+To be confirmed.
+
+
+### Install through Bioconductor
+
+Not available yet.
+
+
+### Loading
+
+Once installed, rats is imported into your r session as normal:
+
+```{r}
+library(rats)
+```
+
+# The package in detail
+
+## Input
+
+The input format recognised by `rats` is the output of [Sleuth](http://pachterlab.github.io/sleuth/). See the 
+[introduction to Sleuth](http://rawgit.com/pachterlab/sleuth/master/inst/doc/intro.html) pages for details on how 
+to load the transcript abundance estimate data from [Kallisto](http://pachterlab.github.io/kallisto/) into a sleuth 
+object, and see the [wasabi](http://github.com/COMBINE-lab/wasabi) tool for how to load the transcript abundance 
+estimate data from [Sailfish](http://github.com/kingsfordgroup/sailfish) or [Salmon](https://github.com/COMBINE-lab/salmon) 
+into a sleuth object.
+
+To bypass the complexity of running these third-party tools in this tutorial, we will instead use simulated data. `rats` comes
+with data simulators, intended to be used for testing the code. However, they are also convenient to use for showcasing
+how `rats` works.
+
+```{r}
+# Simulate some data.
+simdat <- sim_sleuth_data(cnames = c("foo", "bar")) # foo and bar are arbitrary names 
+                                                    # to use as conditions.
+
+# For convenience let's assign the contents of the list to separate variables.
+slo <- simdat$slo       # Simulated minimal sleuth object.
+annot <- simdat$annot   # Transcript and gene Identifiers for the above data.
+```
+
+* The main piece of data that `rats` requires is a [Sleuth](http://pachterlab.github.io/sleuth/) object. `slo` emulates 
+this object. The real sleuth objects are quite large and very complex nested lists. The simulated one contains only 
+the essential parts relevant to calling DTU with `rats`. It has a couple of bootstraps of transcript 
+abundance estimates, for a handful of made-up genes, in two conditions.
+
+```{r}
+# This table is important. It assigns samples to variables. We can only compare data based on the 
+# variables and values listed in this table.
+# This one has two variables: "condition" and "batch". Yours may have more/fewer/different ones.
+# Notice that "foo" and "bar" (the names we gave to our simulated data) are under "condition".
+print( slo$sample_to_covariates )
+
+# This is what the estimated counts tables look like. One such table per bootstrap, per sample.
+# head() shows the first few rows only.
+print( head(slo$kal[[1]]$bootstrap[[1]]) )
+```
+
+* The other piece of data required by `rats` is a dataframe that matches transcript identifiers to gene identifiers.
+For the simulated data we created, the generator also provided us with the respective annotation table, `annot`.
+When working with your own data, you will have to create and provide your own such table that is appropriate for
+the data contained in the sleuth object.
+
+```{r}
+# This is what the annotation table should look like.
+# head() shows the first few rows only.
+print( head(annot) )
+```
+
+
+
+## Calling DTU
+
+With our simulated sleuth object and annotation at hand (or your real data, if you have any readily available), 
+we can now call DTU using `rats`. We will use default parameter values for everything. For details on
+what parameters are available and how to use them, refer to the "Advanced input options" section.
+
+```{r}
+# Find DTU between conditions "foo" and "bar" in the simulated data.
+# Be warned that the vignette format does not display progress bars properly!
+mydtu <- call_DTU(slo, annot, "foo", "bar")
+```
+
+`call_DTU()` takes 4 mandatory arguments: 
+
+1. a sleuth object
+2. an annotation dataframe matching transcripts to genes
+3. the names of two conditions to compare. 
+
+The summary report has 3 categories for each of genes and transcripts:
+
+* DTU - significant change in proportions.
+* non-DTU - no significant changes.
+* NA - The tests were not applicable (due to low/no fragment counts or lack of alternative transcripts).
+
+By default, the two condition names (in our example, "foo" and "bar") are expected to be values found 
+in the "condition" column of the `slo$sample_to_conditions` table. You can override this if you want 
+to compare by a different variable. For example, our simulated data has a variable called "batch", 
+with values "ba" and "bb":
+
+```{r eval=FALSE}
+# Comparing samples by a different variable.
+mydtu <- call_DTU(slo, annot, "ba", "bb", varname="batch")
+```
+
+By default, `rats` reports its progress and gives you the summary at the end. You can
+also choose to suppress all these reports:
+
+```{r}
+# This prints out nothing at all.
+mydtu <- call_DTU(slo, annot, "foo", "bar", verbose = FALSE)
+```
+
+In reality, the progress bar is displayed much more sensibly, in a single row. The clutter
+seen in the example above is an artefact of how vignettes capture output.
+
+
+## Quick results
+
+For your convenience, `rats` provides a couple of functions to give you a quick summary of your results.
+However, we do recommend you become familiar with the actual results structure and content, so that you
+can judge the quality of the DTU calls and trace the reasons behind the classification of each identifier.
+
+The `dtu_summary()` function lists the number of genes and transcripts for each of the following 3 categories:
+
+* DTU:  There is significant change in relative transcript abundance.
+* non-DTU:  No significant change.
+* NA:  Not applicable. Genes/transcripts with no/low fragment counts, or where the gene has only one transcript.
+
+```{r}
+# A really simple tally of the outcome.
+print( dtu_summary(mydtu) )
+```
+
+The `get_dtu_ids()` function lists the actual identifiers per category, instead of the numbers in each category.
+The categories are the same as those in `dtu_summary()` above.
+
+```{r}
+# Gene and transcript IDs corresponding to the tally above.
+ids <- get_dtu_ids(mydtu)
+
+# Contents
+print( names(ids) )
+
+# DTU positive genes.
+print( ids[["dtu-genes"]] )
+```
+
+
+## Output structure
+
+### Parameters
+
+`Parameters` is a list that contains information about the data and the settings.
+
+```{r}
+# Parameter list's elements.
+print( names(mydtu$Parameters) )
+```
+
+1. `var_name` - The name of the variable by which the samples were grouped. This is a column name in the `slo$sample_to_covariates` table.
+2. `cond_A` and `cond_B` - The names of the two groups of samples to compare. These are values of the column specified above.
+3. `num_replic_A` and `num_replic_B` - The number of samples in each group.
+4. `p_thresh` - The significance level at which DTU is called, applicable to both tests.
+5. `count_thresh` - The minimum required fragment count per sample for each transcript.
+6. `dprop_thresh` - The minimum difference in proportion that is considered biologically significant.
+7. `tests` - Which of the two tests (gene-wise, transcript-wise) were carried out.
+8. `bootstrap` - Which of the two tests (gene-wise, transcript-wise) was bootstrapped.
+9. `bootnum` - The number of bootstrap iterations.
+
+### Genes
+
+`Genes` is a [data.table](https://cran.r-project.org/web/packages/data.table/) with many fields, listing 
+results at the gene level. For your convenience, the transcript-level DTU calls are also summarised here.
+
+The G-test is used for gene-level calls. *As the test is designed for comparison of a set of counts
+against a **theoretical** set of proportions and, instead, we have two sets of counts, the test is run using
+in turn each condition as reference for the proportions.* Thus, the table conatains two sets of results,
+marked with the "AB" and "BA" suffixes. Due to the nature of the test, it is not possible to attribute 
+the change to specific transcripts within the gene, but in return the test has a lower detection threshold and 
+will pick up smaller changes.
+
+```{r}
+# Genes table's fields.
+print( names(mydtu$Genes) )
+```
+
+1. `parent_id` - The identification name/code of the gene.
+2. `DTU` - The gene collectively shows DTU, according to the gene-wise test. It is not possible to attribute 
+this to specific transcripts. To be DTU, a gene needs both biological and statistical significance: `DTU = (sig & elig_fx)`.
+3. `transc_DTU` - Aggregated from `Transcript$DTU`. Signifies that at least one transcript has changed significantly 
+according to the transcript-wise test. Look up the gene in the `Transcripts` table to see which transcripts are responsible.
+4. `known_transc` - The number of annotated transcripts for the gene.
+5. `detect_transc` - The number of transcripts with non-zero expression in at least one of the two conditions. 
+`known_transc >= detect_transc`.
+6. `elig_transc` - The number of transcripts eligible for DTU calling. `detect_transc >= elig_transc`. See the 
+`Transcripts` table info below for details on how these are determined.
+7. `elig` - Eligible for testing: By definition, a gene needs at least 2 eligible transcripts in order for DTU to even be
+possible.
+8. `elig_fx` - Eligible effect size: At least one of the transcripts shows eligible effect size
+(see `Transcripts` table explanations).
+9. `pvalAB` and `pvalBA` - The raw P-values from the G tests, using in turn each condition as reference.
+10. `pvalAB_corr` and `pvalBA_corr` - The above P-values adjusted for multiple testing (number of tested genes).
+11. `sig` - Statistically significant: `pvalAB_corr < Parameters$p_thresh  &  pvalBA_corr < Parameters$p_thresh`.
+12. `boot_freq` - The fraction of bootstrap iterations in which the gene was called DTU. It can be used as a 
+measure of confidence in the DTU call. Values closer to `1` indicate strong tendency for DTU, whereas values 
+nearer `0` indicate lack of DTU. Values near `0.5` indicate lack of confidence either way and should be treated 
+carefully.
+13. `boot_meanAB` and `boot_meanBA` - Mean P-values across the bootstraps.
+14. `boot_stdevAB` and `boot_stdevBA` - Standard deviations of the mean P-values across the bootstraps.
+15. `boot_minAB` and `boot_minBA` - The minimum (=most significant) P-values that occurred in the bootstraps.
+16. `boot_maxAB` and `boot_maxBA` - The maximum (=least significant) P-values that occurred in the bootstraps.
+17. `boot_na` - The fraction of bootstrap iterations in which the gene was not eligible for DTU calling.
+
+**Note:** The fields reporting on the bootstraps will not be shown when bootstrapping is disabled.
+
+### Transcripts
+
+`Transcripts` is a [data.table](https://cran.r-project.org/web/packages/data.table/) with many fields, listing 
+results at the transcript level. For your convenience, the gene-level DTU calls are also included here.
+
+The proportions test is used for the transcript-level calls. Changes can be attributed to specific transcripts,
+but, as it uses less information, the test has a higher detection threshold and requires larger changes than the gene-level test.
+
+```{r}
+# Transcripts table's fields.
+print( names(mydtu$Transcripts) )
+```
+
+1. `target_id` and `parent_id` - The identification name/code of the transcript and gene, respectively.
+2. `DTU` - Whether the transcript's proportion changed significantly, according to the transcript-wise test.
+3. `gene_DTU` - Expanded from `Genes$DTU`. Indicates that the gene as a whole shows significant change in proportions.
+4. `meanA` and `meanB` - The mean of counts across samples, for each condition.
+5. `stdevA` and `stdevB` - The standard deviation of the mean counts across samples, for each condition.
+6. `sumA` and `sumB` - The sum of counts across samples for each condition. This is used for the tests, so that a 
+higher number of samples leads to higher significance.
+7. `totalA` and `totalB` - The total counts for the gene. `totalA = sum(sumA)  # by gene`.
+8. `elig_xp` - Eligible expression level: A fragment count above the defined threshold in at least one of the two 
+conditions is required. `elig_xp = (meanA > Parameters$count_thresh | meanB > Parameters$count_thresh)`.
+9. `elig` - Eligible for testing: A transcript needs to meet the eligible expression level and its gene needs to have 
+more than one eligible expression transcripts (by DTU definition), and finally the gene as a whole needs to have detectable 
+expression in **both** conditions (otherwise the proportion cannot be defined). `elig = (elig_xp & totalA != 0 & totalB != 0 & (sumA != totalA | sumB != totalB))`
+10. `propA` and `propB` - The proportion of the gene expression owed to this transcript, in each condition.
+11. `Dprop` - The difference in the proportion of the transcript between the two conditions.
+12. `elig_fx` - Eligible effect size: Proxy for biological significance. Meaninglessly small changes in the
+proportion can be statistically significant if transcript expression or sequencing depth are very high.
+`elig_fx = (Dprop > Parameters$dprop_thresh)`.
+13. `pval` - The raw P-value of the proportions test for the transcript.
+14. `pval_corr` - The above P-value adjusted for multiple testing (number of transcripts).
+15. `sig` - Statistically significant: `pval_corr < Parameters$p_thresh`.
+16. `boot_freq` - The fraction of bootstrap iterations in which the transcript was called DTU. It can be used as 
+a measure of confidence in the DTU call. Values closer to `1` indicate strong tendency for DTU, whereas values 
+nearer `0` indicate lack of DTU. Values near `0.5` indicate lack of confidence either way and should be treated 
+carefully.
+17. `boot_mean` - The mean P-value across the bootstraps.
+18. `boot_stdev` - The standard deviation of the mean P-value across the bootstraps.
+19. `boot_min` - The minimum (most significant) P-value that occurred in the bootstraps.
+20. `boot_max` - The maximum (most significant) P-value that occurred in the bootstraps.
+21. `boot_na` - The fraction of bootstrap iterations in which the transcripts were not eligible for DTU calling.
+
+**Note** The fields reporting on the bootstraps will not be shown when bootstrapping is disabled.
+
+
+
+## Example results
+
+Now that you know what all the fields are, let's see how they apply to our simulated data.
+
+```{r}
+# Let's check the info and settings.
+print( mydtu$Parameters )
+```
+
+* We're comparing samples by "`r mydtu$Parameters[["var_name"]]`", and the two values of that are "`r mydtu$Parameters[["cond_A"]]`" 
+(with `r mydtu$Parameters[["num_replic_A"]]` samples) and "`r mydtu$Parameters[["cond_B"]]`" (with `r mydtu$Parameters[["num_replic_B"]]` 
+samples). 
+* The significance threshold is set to `r mydtu$Parameters[["p_thresh"]]`, the minimum count per sample is set to 
+`r mydtu$Parameters[["count_thresh"]]` fragments and the proportion has to change by at least `r mydtu$Parameters[["dprop_thresh"]]` 
+to be considered biologically significant.
+* Are we doing gene-level or transcript-level tests? `r mydtu$Parameters[["tests"]]`
+* Are we bootstrapping the gene-level or transcript-level tests? `r mydtu$Parameters[["bootstrap"]]`. And we're 
+doing `r mydtu$Parameters[["bootnum"]]` iterations.
+
+
+```{r}
+# Gene-level calls.
+print( mydtu$Genes )
+```
+
+There are `r dim(mydtu$Genes)[1]` genes in the annotation used. Here are some possible scenarios:
+
+* `1A1N` has only one known transcript and is thus not eligible. If you look in `slo$kal[[1]]$bootstrap[[1]]`, there 
+are actually two recorded transcripts for this gene, but only one of them is recorded in the annotation. `rats` uses 
+the annotation as the basis for managing information. Any transcripts/genes present in the sleuth data, but missing from 
+the annotation, will be ignored completely.
+* `1B1C` has two annotated transcripts. If you look in `slo$kal[[1]]$bootstrap[[1]]`, only one of them is recorded in 
+our data whereas the other is missing completely, so the gene does not have enough transcripts to be eligible.
+* `1D1C` has two transcripts, but only one was detected in our data, so it too is not eligible. Both transcript are 
+present in the sleuth data, but one of them has zero counts in both conditions. Thus this gene is also not eligible. 
+* `CC` has two known transcripts, both of which are detected and eligible, therefore it is eligible for DTU. It is 
+called as DTU on both the transcript and gene levels, with very high significances. The bootstraps show that the calls
+were not 100% positive, so there is a small level of uncertainty regarding this gene.
+* `LC` has two known transcripts, both of which are detected but only one of them is eligible, so it is not eligible for 
+testing at the gene level. An inspection of the `Transcripts` table shows that the reason is that one of the two 
+transcripts does not meet the minimum fragment count requirement.
+* `MIX6` has six transcripts, 5 of which are detected and eligible. The gene is called as DTU with extremely high 
+significance and all the bootstrap iterations were positive. Inspection of the `Transcripts` table shows that the 
+missing transcript is not detected in either condition.
+* `NIB`  has a single transcript that is not detected. Looking into `slo$kal[[1]]$bootstrap[[1]]` it is evident that 
+the entire gene is not recorded at all in the data.
+* `NN` has two transcripts, both of which are detected and eligible, but no significant change is detected, a result
+backed up by all the bootstrap iterations.
+* `ALLA` has one transcript and it is detected in only one of the conditions, but one transcript is not enough to be eligible.
+* `ALLB` has two transcripts, both detected, yet is still not eligible as both transcripts are not eligible. Inspection of
+`Transcripts` shows that neither transcript is  detected in one of the conditions. Although the gene would likely be called as
+DTE and DGE by the appropriate tools, it is not possible to define proportions in that condition, so it is not possible 
+to call DTU for it.
+
+**Note:** The values shown in the bootstrap columns will differ in each run of the same command, especially for few iterations,
+due to random sampling.
+
+```{r}
+# Transcript-level calls.
+print( mydtu$Transcripts )
+```
+
+Several mentions of this table were made during analysis of the `Genes` table. Here are some possible scenarios:
+
+* `CC_a` and `CC_b` both show counts above the threshold, so they are eligible. 
+They are positive for DTU at both the gene and transcript level. The frequency of positive calls in the bootstraps, however,
+is not quite so good. Additionally, the change in proportion is only marginally above the already quite permissive threshold.
+So these transcripts are marginal and should be treated carefully.
+* `LC1` and `LC2` both change in proportion above the threshold, but `LC1` does not meet the counts threshold. 
+`LC2` is eligible for transcript-wise testing and comes out as non-DTU, with good support by the bootstraps.
+Gene-level DTU cannot be called since `LC1` did not meet all the criteria, leaving the gene with insufficient eligible transcripts.
+* `MIX.c1`, `MIX.c2` and `MIX.c4` all show significant individual change. `MIX.c3`, despite statistical significance,
+does not meet the effect size threshold and is thus called non-DTU. `MIX.nc` shows no significant change. `MIX6.d` is 
+not detected at all.
+* `1NN` and `2NN` do not show any change.
+* `NIB.1` is not detected at all. In fact the entire gene is not detected (since this is the only transcript of the gene). Therefore
+it is not possible to calculate anything for this gene/transcript, leading to `NA` in this row.
+* `ALLA1` and `ALLB1`/`ALLB2` are similar in that they are detected in one condition only. Proportions cannot be defined for 
+the other condition (division by 0), so they are not eligible for testing.
+
+
+
+## Visualisation of results
+
+
+The dtu object's tables provide a host of information. The `rats` package also includes some basic visualisation aids.
+
+### Plot individual abundance changes
+
+A table full of numbers may be heaven to some and hell to others. This function allows you to visualise what's
+going on in any particular gene. 
+
+```{r}
+# Proportion changes for all the transcripts of the "MIX6" gene.
+plot_gene(mydtu, "MIX6", vals="proportions")
+```
+
+A variation of the above is to plot the mean fragment counts instead of the proportions:
+
+```{r}
+# Absolute expression changes for all the transcripts of the "MIX6" gene.
+# The ERROR BARS represent 2 standard deviations from the mean count across replicates.
+plot_gene(mydtu, "MIX6", vals="counts")
+```
+
+The two versions of the plot are best interpreted together, as no expression normalisation is carried out by `rats`.
+
+
+### Plots of overall run
+
+Our usual simulated dataset is too small to properly demonstrate what these plots typically would look like.
+So each one is accompanied by an image of the same plot created with a real and much larger dataset.
+
+Several of these plots are **likely to display warnings** about missing or non-finite values. These are due to the 
+presence of `NA` in the tables, for reasons already discussed in the previous sections, and can be ignored.
+
+Possibly the most common plot in differential expression is the volcano plot, which plots the effect size against 
+the statistical significance. As it is difficult to define a single p-value and a single effect size at the gene level,
+the volcano can only be plotted at the transcript level.
+
+```{r}
+# Proportion change VS significance.
+plot_overview(mydtu, type="volcano")
+```
+
+And here's what it looks like for a bigger dataset:
+![Dprop VS sig](https://github.com/bartongroup/Rats/raw/master/vignettes/fig/volcano.jpg)
+
+The next command plots the largest change in proportion seen within each gene, against the number of genes showing 
+such change. This is a way to inspect what effect sizes are present in the data. As an additional layer of information,
+they are colour-coded by their DTU call.
+
+```{r}
+# Distribution of maximum proportion change.
+plot_overview(mydtu, type="maxdprop")
+```
+
+And here's what it looks like for a bigger dataset:
+![Max Dprop](https://github.com/bartongroup/Rats/raw/master/vignettes/fig/maxdprop.jpg)
+
+As mentioned before, bootstrapping provides a measure of confidence. This confidence in not taken into account
+for the DTU calls. It is therefore useful to plot its potential influence. The following two plots show how
+different confidence thresholds would affect the number of DTU positive calls.
+
+```{r}
+# Transcript-level confidence threshold VS. number of DTU positive calls.
+plot_overview(mydtu, type="transc_conf")
+```
+
+And here's what it looks like for a bigger dataset:
+![Transc Conf VS DTU](https://github.com/bartongroup/Rats/raw/master/vignettes/fig/transc_conf.jpg)
+
+```{r}
+# Gene-level confidence threshold VS. number of DTU positive calls.
+plot_overview(mydtu, type="gene_conf")
+```
+
+And here's what it looks like for a bigger dataset:
+![Gene Conf VS DTU](https://github.com/bartongroup/Rats/raw/master/vignettes/fig/gene_conf.jpg)
+
+
+### Plot customisation
+
+You can save any of the plots as a `ggplot2` object and use [ggplot2](http://ggplot2.org) manipulations on it, such as changing the axis scales.
+Other `ggplot2` customisations include the axis tickmarks, axis values, labels, titles, colours... Consult the [ggplot2](http://ggplot2.org)
+documentation for more help on these.
+
+```{r}
+library(ggplot2)
+
+myplot <- plot_overview(mydtu, "volcano")
+myplot  # display
+
+# Change scale of y axis to linear. 
+myplot2 <- myplot + scale_y_continuous(trans = "identity")
+myplot2
+```
+
+
+
+## Advanced options
+
+
+### Thresholds
+
+Three thresholds can be set in `rats`.
+
+```{r eval=FALSE}
+# Calling DTU with custom thresholds.
+mydtu <- call_DTU(sim$slo, sim$annot, "foo", "bar", p_thresh = 0.01, 
+                  count_thresh = 10, dprop_thresh = 0.25)
+```
+
+1. `p_thresh` - Significance level. P-values below this will be considered significant. 0.05 is a very permissive value.
+2. `count_thresh` - At least one of the two conditions needs to exceed this number of fragments per sample for the transcript 
+to be considered. Low counts have high uncertainty and low significance. Removing such entries from the analysis when both 
+conditions are low-count improves the confidence in the predictions of the remaining transcripts, and reduces 
+computation time. the reason this threshold requires only one condition to meet it is that enforcing it on both conditions 
+would erroneously disqualify transcripts that may be silenced in one of the two conditions but highly expressed in the other.
+3. `dprop_thresh` - This is a proxy for biological significance. A transcript's proportion must change by at least this much 
+for it to be considered. The need for this is due to the fact that high counts will make even minute differences show up as 
+statistically significant, however very small changes are likely to be biologically indifferent.
+
+The default values for all three thresholds are rather lenient. You may want to set them higher. 
+
+
+### Comparing by different variables
+
+So far, we've mostly compared conditions (`slo$sample_to_covariates[["condition"]]`). Your data could contain other 
+variables as well. As we saw in a previous example, our simulated data contains a variable called `batch`, with values
+"ba" and "bb", according to the `slo$sample_to_covariates` table.
+
+```{r}
+# Compare by a different variable. In this case "batch".
+mydtu <- call_DTU(slo, annot, "ba", "bb", varname= "batch", verbose = FALSE)
+```
+
+
+### Bootstrapping & Confidence in DTU calls
+
+Bootstrapping of the DTU calls is enabled by default and their results were already discussed in the section
+about output structure and the example results. Bootstrapping prolongues processing time considerably, 
+but it provides a **measure of confidence in the p-values**, so we think it is important. 
+
+Current transcript quantification algorithms such as [kallisto](https://pachterlab.github.io/kallisto/about), 
+[salmon](https://combine-lab.github.io/salmon/) and [sailfish](http://www.cs.cmu.edu/~ckingsf/software/sailfish/) use 
+probabilistic approaches to estimate transcript abundance. They all have the option to bootstrap their quantifications,
+as required by Sleuth. We use these bootstrapped abundance estimations to control for the effect that
+the variability in these quantifications has on the DTU calls.
+
+Two parameters control bootrapping of DTU calls on the abundance estimates:
+
+1. `boots` - Although we recommend bootstrapping both gene-level and transcript-level DTU calls, dropping one would reduce
+computation time, so the option is provided to allow flexibility for special use cases.
+2. `bootnum` - Generally, greater is better but it takes longer. There is also an upper limit that depends on the size of 
+your annotation. This is due to R's limit on the maximum size of matrices.
+
+```{r eval=FALSE}
+# Bootstrap everything. (default)
+mydtu <- call_DTU(sim$slo, sim$annot, "foo", "bar", boots = "both", bootnum = 100)
+
+# Only bootstrap transcript calls.
+mydtu <- call_DTU(sim$slo, sim$annot, "foo", "bar", boots = "transc")
+
+# Only bootstrap gene calls.
+mydtu <- call_DTU(sim$slo, sim$annot, "foo", "bar", boots = "genes")
+
+# Skip bootstraps.
+mydtu <- call_DTU(sim$slo, sim$annot, "foo", "bar", boots = "none")
+```
+
+
+### Test selection
+
+`rats` runs gene-level calls (slower, lower detection threshold, less fine-grained) and transcript-level calls 
+(faster, higher detection threshold, more fine-grained). They are complementary and we recommend using them
+together, but the option to skip either is provided for special use cases. 
+The fields of the skipped test will be filled with `NA`.
+
+```{r eval=FALSE}
+# Transcripts only.
+mydtu <- call_DTU(sim$slo, sim$annot, "foo", "bar", testmode="transc")
+# Genes only.
+mydtu <- call_DTU(sim$slo, sim$annot, "foo", "bar", testmode="genes")
+```
+
+
+### Correction for multiple testing
+
+Testing multiple null hypotheses increases the chance of one being falsely rejected. To keep the overall false rate at the 
+desired level, the raw p-values must be adjusted. The default adjustment 
+method is `BH` (Benjamini-Hochberg). A full list of options is listed in R's `p.adjust.methods`.
+
+```{r eval=FALSE}
+# Bonferroni correction.
+mydtu <- call_DTU(slo, annot, "foo", "bar", correction = "bonferroni")
+```
+
+
+### Input structure flexibility
+
+`rats` needs to pull information from different fields of the sleuth object and the annotation. For flexibility you can 
+change the names of these fields.
+
+```{r}
+# Lets create some input with custom field names. The data is exactly the same as before.
+sim <- sim_sleuth_data(varname="mouse", cnames=c("Splinter", "Mickey"), COUNTS_COL="the-counts", 
+                       TARGET_COL="transcript", PARENT_COL="gene", BS_TARGET_COL = "trscr")
+print( sim$slo$sample_to_covariates )
+print( head(sim$slo$kal[[1]]$bootstrap[[1]]) )
+print( head(sim$annot) )
+```
+
+With the field names changed, we need to tell `rats` where to find the data:
+
+```{r}
+# Call DTU on data with custom field names.
+mydtu <- call_DTU(sim$slo, sim$annot, "Splinter", "Mickey", varname="mouse", 
+                  TARGET_COL="transcript", PARENT_COL="gene", 
+                  COUNTS_COL="the-counts", BS_TARGET_COL="trscr", verbose = FALSE)
+
+# The output structure will always use the same field names, regardless of 
+# what the input field names are.
+print( names(mydtu$Transcripts) )
+```
+
+* `varname` - The field name in `slo$sample_to_covariates` where the desired condition names are listed.
+* `TARGET_COL` - The name of the field holding the transcript identifiers in the annotation dataframe.
+* `PARENT_COL` - The name of the field holding the respective gene identifiers in the annotation dataframe.
+* `COUNTS_COL` - The name of the field holding the estimated counts in the sleuth object's bootstrap tables.
+* `BS_TARGET_COL` - The name of the field holding the transcript identifiers in the sleuth object's bootstrap tables.
+
+
+## Annotation discrepancies
+
+The results sections mentioned the possibility that some transcripts/genes may be missing altogether from either the
+annotation or the sleuth object. This is likely to be caused by use of different annotation versions during different
+stages of the analysis. This is generally a **bad idea**, as there is no guarantee (at least for some annotations)
+that the transcript identification codes will remain consistent between annotation versions. `rats` will not provide 
+any warning about this, and will carry out the DTU calls in the most sensible way possible, assuming that the
+intersection of transcript identifications between the sleuth data and annotation dataframe are consistent. All
+internal operations and the output will be based on the annotation dataframe provided:
+
+* Any transcripts/genes present in the counts data but missing from the annotation will be ignored completely and 
+will not show up in the output.
+* Any transcript/gene present in the annotation but missing from the count data will be padded with 
+zero counts throughout and will be included in the output.
+* If the samples appear to use different annotations from one another, `rats` will abort.
+
+
+# Contact information
+
+The rats R package was developed within [The Barton Group](http://www.compbio.dundee.ac.uk) at [The University of Dundee](http://www.dundee.ac.uk)
+by Dr. Kimon Froussios, Dr. Kira Mourao and Dr. Nick Schurch.
+
+To **report problems** or **ask for assistance**, please raise a new issue [on the project's support forum](https://github.com/bartongroup/Rats/issues).
+Providing a *reproducible working example* that demonstrates your issue is strongly encouraged to help us understand the problem. Also, be sure 
+to **read the vignette(s)**, and browse/search the support forum before posting a new issue, in case your question is already answered there.
+
+Enjoy!

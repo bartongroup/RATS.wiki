@@ -8,4 +8,4 @@ to identifying *Differential Transcript Expression* (**DTE**), which simply meas
 
 # RATs Tutorial
 
-Up-to-date instructions on how to install and use the package can be found in the [package vignette, here](https://github.com/bartongroup/Rats/blob/master/vignettes/tutorial.md).
+Up-to-date instructions on how to install and use the package can be found in the package vignette.
